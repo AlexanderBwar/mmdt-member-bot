@@ -69,4 +69,3 @@ def test_help_is_registered_and_lists_every_command():
     assert commands["help"] is handlers.help_command
     for command in commands:
         assert f"/{command} " in HELP
-        
