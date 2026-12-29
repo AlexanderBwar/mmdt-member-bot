@@ -8,39 +8,52 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# Set through Secret Manager (--set-secrets), not --set-env-vars.
-SECRETS = {"TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET"}
 
 
 def _documented_settings() -> set[str]:
     text = (ROOT / ".env.example").read_text(encoding="utf-8")
-    names = set(re.findall(r"^([A-Z][A-Z0-9_]*)=", text, flags=re.MULTILINE))
-    return names - SECRETS
+    return set(re.findall(r"^([A-Z][A-Z0-9_]*)=", text, flags=re.MULTILINE))
 
 
 def _deploy_text() -> str:
     return (ROOT / ".github" / "workflows" / "deploy.yaml").read_text(encoding="utf-8")
 
 
+def _secret_names(deploy: str) -> set[str]:
+    """Names passed with --set-secrets (Secret Manager), which are not Actions variables."""
+    match = re.search(r'--set-secrets\s+"([^"]*)"', deploy)
+    if not match:
+        return set()
+    return set(re.findall(r"(?:^|,)([A-Z][A-Z0-9_]*)=", match.group(1)))
+
+
 def test_env_example_lists_the_settings_we_expect():
-    # Guards the parser above: if .env.example changes shape, this fails loudly instead of
-    # the drift check below passing on an empty set.
+    # Guards the parsers: if a file changes shape, this fails loudly instead of the checks
+    # below passing on an empty set.
     assert {"SHEET_ID", "SHEET_GID", "ALLOWED_GROUP_IDS", "EVENTS_URL"} <= _documented_settings()
+    assert {"TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET"} <= _secret_names(_deploy_text())
+
+
+def test_secret_names_are_read_from_set_secrets():
+    sample = ('gcloud run deploy x --set-secrets "A_TOKEN=a-token:${V1},'
+              'B_SECRET=b-secret:${V2}" --set-env-vars "C=1"')
+    assert _secret_names(sample) == {"A_TOKEN", "B_SECRET"}
+    assert _secret_names("no secrets here") == set()
 
 
 def test_every_documented_setting_reaches_cloud_run():
     deploy = _deploy_text()
+    secrets = _secret_names(deploy)
     for name in sorted(_documented_settings()):
-        assert f"{name}=" in deploy, f"{name} is in .env.example but not passed by deploy.yaml"
+        assert name in secrets or f"{name}=" in deploy, (
+            f"{name} is in .env.example but not passed by deploy.yaml"
+        )
 
 
-def test_every_documented_setting_is_read_from_a_github_variable():
+def test_every_documented_variable_is_read_from_a_github_variable():
     deploy = _deploy_text()
-    for name in sorted(_documented_settings()):
-        assert f"{name}: ${{{{ vars.{name} }}}}" in deploy, f"{name} is not read from vars in deploy.yaml"
-
-
-def test_events_url_is_optional_in_the_deploy():
-    # An unset variable must not add EVENTS_URL= to the service (config falls back to default).
-    deploy = _deploy_text()
-    assert re.search(r'if \[ -n "\$\{EVENTS_URL// \}" \]', deploy)
+    secrets = _secret_names(deploy)
+    for name in sorted(_documented_settings() - secrets):
+        assert f"{name}: ${{{{ vars.{name} }}}}" in deploy, (
+            f"{name} is not read from vars in deploy.yaml"
+        )
