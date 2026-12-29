@@ -47,6 +47,10 @@ REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembe
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
 
+# Feature URLs
+PROFILE_LOOKUP_URL = "https://script.google.com/macros/s/AKfycbzokvB6IrzxjZYRM3cRJQ1y102CNKazQLipydThMKpF6GSu4oAftQ_pWlY-0B-RTNzAeQ/exec"
+WALKING_STEPS_URL = "https://mmdt-walker.istarvz.com/"
+
 # Reply texts. CANNOT_CONFIRM_POINTS (ambiguous rows) and NO_POINTS currently share wording.
 CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 NO_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
@@ -65,11 +69,17 @@ TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာ�
 
 
 def keyboard() -> InlineKeyboardMarkup:
-    """The two member buttons; callback data is constant and carries no user data."""
-    return InlineKeyboardMarkup([[
-        InlineKeyboardButton("📅 My expiry", callback_data=EXPIRY_CALLBACK),
-        InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
-    ]])
+    """Member buttons; callback data is constant and carries no user data."""
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("📅 My expiry", callback_data=EXPIRY_CALLBACK),
+            InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
+        ],
+        [
+            InlineKeyboardButton("🔍 Lookup/Update Profile", url=PROFILE_LOOKUP_URL),
+            InlineKeyboardButton("🚶 Fill Walking Steps", url=WALKING_STEPS_URL),
+        ],
+    ])
 
 
 def reply_for(result: Result, today: Optional[date] = None) -> str:
