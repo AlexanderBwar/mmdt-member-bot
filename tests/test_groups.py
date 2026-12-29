@@ -11,11 +11,11 @@ import handlers
 from config import Settings, parse_group_ids
 from handlers import NOT_REGISTERED, TRY_LATER
 from sheets import MemberDirectory, SheetsClient, SourceUnavailable
-from tests.fakes import GID, FakeSheetsSession
+from tests.fakes import ALICE_EXPIRY_TEXT, GID, FakeSheetsSession
 
 G1, G2, OTHER = -1001, -1002, -1999
 USER = 42
-DATE_TEXT = "Your membership expires on 30-Apr-2027."
+DATE_TEXT = ALICE_EXPIRY_TEXT
 
 
 class FakeBot:
@@ -402,8 +402,20 @@ def test_logs_contain_no_usernames_or_ids(caplog):
         run(handlers.expiry_command(message_update(G1, "supergroup"), make_ctx(dir_=d)))
         run(handlers.expiry_command(message_update(USER, "private"), make_ctx()))
     assert "RuntimeError" in caplog.text
+    assert "expiry_lookup unavailable" in caplog.text
+    assert "expiry_lookup answered" in caplog.text
     for secret in ("alice_fake", "-1001", "30-Apr-2027"):
         assert secret not in caplog.text
+
+
+def test_source_unavailable_logs_warning_not_answered(caplog):
+    d = Mock()
+    d.lookup = AsyncMock(side_effect=SourceUnavailable("x"))
+    with caplog.at_level(logging.INFO):
+        run(handlers.expiry_command(message_update(USER, "private"), make_ctx(dir_=d)))
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ("WARNING", "expiry_lookup unavailable")
+    ]
 
 
 # --- config ------------------------------------------------------------------------
