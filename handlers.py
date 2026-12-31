@@ -1,6 +1,7 @@
 """Telegram handlers. Two actions: "My expiry" (/expiry) and "My MMDT point" (/points), each as a
 command or a button. Replies contain only the asker's own date or points.
-/help is a fixed guide to the commands and never reads the Sheet.
+/help is a fixed guide to the commands and never reads the Sheet. An unknown command in a
+direct message gets the same guide.
 
 Safety choices:
 - The username used for the lookup always comes from the Telegram sender
@@ -34,7 +35,7 @@ from telegram.ext import (
     filters,
 )
 
-from config import DEFAULT_EVENTS_URL
+from config import DEFAULT_EVENTS_URL, optional_link
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
                     PointsResult, Result, SourceUnavailable)
 
@@ -47,6 +48,11 @@ REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembe
 
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
+
+# Link buttons on the private /start reply; the URLs come from settings (PROFILE_LOOKUP_URL,
+# WALKING_STEPS_URL) and a button is left out when its setting is empty or invalid.
+PROFILE_LOOKUP_LABEL = "🔍 Lookup/Update Profile"
+WALKING_STEPS_LABEL = "🚶 Fill Walking Steps"
 
 # Reply texts. CANNOT_CONFIRM_POINTS (ambiguous rows) and NO_POINTS currently share wording.
 CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
@@ -86,6 +92,8 @@ HELP = (
     "ℹ️ ကိုယ့် Telegram username နဲ့ ရှာပေးတာဖြစ်လို့ ကိုယ့်အချက်အလက်ကိုပဲ ကြည့်လို့ရပါတယ်ဗျာ။\n\n"
     "❓ ရှာမတွေ့ရင် (သို့) username ပြောင်းထားရင် Admin Team ကို ဆက်သွယ်ပေးပါဗျာ။"
 )
+# Shown above HELP in a direct message; what the member typed is never repeated back.
+UNKNOWN_COMMAND = "🤔 ဒီ command ကို ကျွန်တော် မသိသေးပါဘူးဗျာ။ အောက်က command တွေကို သုံးကြည့်ပေးပါဗျာ။"
 
 
 def keyboard() -> InlineKeyboardMarkup:
@@ -94,6 +102,19 @@ def keyboard() -> InlineKeyboardMarkup:
         InlineKeyboardButton("📅 My expiry", callback_data=EXPIRY_CALLBACK),
         InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
     ]])
+
+
+def start_keyboard(profile_lookup_url: str = "", walking_steps_url: str = "") -> InlineKeyboardMarkup:
+    """keyboard() plus a row of link buttons; each link is shown only when its setting is valid."""
+    rows = list(keyboard().inline_keyboard)
+    links = []
+    if optional_link(profile_lookup_url):
+        links.append(InlineKeyboardButton(PROFILE_LOOKUP_LABEL, url=optional_link(profile_lookup_url)))
+    if optional_link(walking_steps_url):
+        links.append(InlineKeyboardButton(WALKING_STEPS_LABEL, url=optional_link(walking_steps_url)))
+    if links:
+        rows.append(links)
+    return InlineKeyboardMarkup(rows)
 
 
 def myanmar_today(now: Optional[datetime] = None) -> date:
@@ -276,8 +297,18 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     message = update.message
     if message is None:
         return
-    if _chat_kind(context, update.effective_chat) != "other" and update.effective_user is not None:
-        sent = await message.reply_text(WELCOME, reply_markup=keyboard())
+    kind = _chat_kind(context, update.effective_chat)
+    if kind != "other" and update.effective_user is not None:
+        text = message.text
+        is_command = isinstance(text, str) and text.startswith("/")  # plain text also lands here
+        if kind == "private" and is_command:  # link buttons: private /start only
+            bot_data = context.application.bot_data
+            markup = start_keyboard(
+                bot_data.get("profile_lookup_url", ""), bot_data.get("walking_steps_url", "")
+            )
+        else:
+            markup = keyboard()
+        sent = await message.reply_text(WELCOME, reply_markup=markup)
         _remember_requester(context, update.effective_chat, sent, message)
 
 
@@ -291,6 +322,14 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         return
     # Like /expiry and /points: buttons only in a direct message.
     await message.reply_text(HELP, reply_markup=keyboard() if kind == "private" else None)
+
+
+async def unknown_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Answer a mistyped command with the guide. Direct messages only, no Sheet lookup."""
+    message = update.message
+    if message is None or _chat_kind(context, update.effective_chat) != "private":
+        return
+    await message.reply_text(f"{UNKNOWN_COMMAND}\n\n{HELP}", reply_markup=keyboard())
 
 
 def _log_lookup(points: bool, text: str) -> None:
@@ -434,5 +473,10 @@ def register(application: Application) -> None:
     )
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, welcome)
+    )
+    # After every CommandHandler: only commands none of them took get here. Groups stay silent,
+    # because a command there may be meant for another bot.
+    application.add_handler(
+        MessageHandler(filters.COMMAND & filters.ChatType.PRIVATE, unknown_command)
     )
     application.add_error_handler(on_error)
