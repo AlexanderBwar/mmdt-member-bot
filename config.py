@@ -12,6 +12,17 @@ _SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{16,256}$")
 DEFAULT_EVENTS_URL = "https://mmdt-events.istarvz.com/"
 
 
+def optional_link(raw) -> str:
+    """An optional button link: the stripped value, or "" (button hidden) when unset or invalid.
+
+    Valid means `https://` only, no `@` (the deploy separator) and no whitespace.
+    """
+    url = (raw or "").strip()
+    if not url.startswith("https://") or "@" in url or any(ch.isspace() for ch in url):
+        return ""
+    return url
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: str
@@ -23,6 +34,8 @@ class Settings:
     stale_max: float = 900.0  # seconds a stale snapshot may be served if refresh fails
     max_body_bytes: int = 64 * 1024
     events_url: str = DEFAULT_EVENTS_URL  # link shown under the points reply
+    profile_lookup_url: str = ""  # optional /start button; "" hides it
+    walking_steps_url: str = ""  # optional /start button; "" hides it
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -51,6 +64,8 @@ class Settings:
             sheet_gid=gid,
             allowed_group_ids=parse_group_ids(os.environ["ALLOWED_GROUP_IDS"]),
             events_url=events_url,
+            profile_lookup_url=optional_link(os.environ.get("PROFILE_LOOKUP_URL")),
+            walking_steps_url=optional_link(os.environ.get("WALKING_STEPS_URL")),
         )
 
 

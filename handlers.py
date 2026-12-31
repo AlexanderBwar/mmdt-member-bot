@@ -35,7 +35,7 @@ from telegram.ext import (
     filters,
 )
 
-from config import DEFAULT_EVENTS_URL
+from config import DEFAULT_EVENTS_URL, optional_link
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
                     PointsResult, Result, SourceUnavailable)
 
@@ -49,9 +49,10 @@ REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembe
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
 
-# Feature URLs
-PROFILE_LOOKUP_URL = "https://script.google.com/macros/s/AKfycbzokvB6IrzxjZYRM3cRJQ1y102CNKazQLipydThMKpF6GSu4oAftQ_pWlY-0B-RTNzAeQ/exec"
-WALKING_STEPS_URL = "https://mmdt-walker.istarvz.com/"
+# Link buttons on the private /start reply; the URLs come from settings (PROFILE_LOOKUP_URL,
+# WALKING_STEPS_URL) and a button is left out when its setting is empty or invalid.
+PROFILE_LOOKUP_LABEL = "🔍 Lookup/Update Profile"
+WALKING_STEPS_LABEL = "🚶 Fill Walking Steps"
 
 # Reply texts. CANNOT_CONFIRM_POINTS (ambiguous rows) and NO_POINTS currently share wording.
 CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
@@ -96,17 +97,24 @@ UNKNOWN_COMMAND = "🤔 ဒီ command ကို ကျွန်တော် မ
 
 
 def keyboard() -> InlineKeyboardMarkup:
-    """Member buttons; callback data is constant and carries no user data."""
-    return InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton("📅 My expiry", callback_data=EXPIRY_CALLBACK),
-            InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
-        ],
-        [
-            InlineKeyboardButton("🔍 Lookup/Update Profile", url=PROFILE_LOOKUP_URL),
-            InlineKeyboardButton("🚶 Fill Walking Steps", url=WALKING_STEPS_URL),
-        ],
-    ])
+    """The two member buttons; callback data is constant and carries no user data."""
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("📅 My expiry", callback_data=EXPIRY_CALLBACK),
+        InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
+    ]])
+
+
+def start_keyboard(profile_lookup_url: str = "", walking_steps_url: str = "") -> InlineKeyboardMarkup:
+    """keyboard() plus a row of link buttons; each link is shown only when its setting is valid."""
+    rows = list(keyboard().inline_keyboard)
+    links = []
+    if optional_link(profile_lookup_url):
+        links.append(InlineKeyboardButton(PROFILE_LOOKUP_LABEL, url=optional_link(profile_lookup_url)))
+    if optional_link(walking_steps_url):
+        links.append(InlineKeyboardButton(WALKING_STEPS_LABEL, url=optional_link(walking_steps_url)))
+    if links:
+        rows.append(links)
+    return InlineKeyboardMarkup(rows)
 
 
 def myanmar_today(now: Optional[datetime] = None) -> date:
@@ -289,8 +297,16 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     message = update.message
     if message is None:
         return
-    if _chat_kind(context, update.effective_chat) != "other" and update.effective_user is not None:
-        sent = await message.reply_text(WELCOME, reply_markup=keyboard())
+    kind = _chat_kind(context, update.effective_chat)
+    if kind != "other" and update.effective_user is not None:
+        if kind == "private":  # the link buttons are for the private reply only
+            bot_data = context.application.bot_data
+            markup = start_keyboard(
+                bot_data.get("profile_lookup_url", ""), bot_data.get("walking_steps_url", "")
+            )
+        else:
+            markup = keyboard()
+        sent = await message.reply_text(WELCOME, reply_markup=markup)
         _remember_requester(context, update.effective_chat, sent, message)
 
 
