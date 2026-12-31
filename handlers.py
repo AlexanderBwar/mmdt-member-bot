@@ -299,7 +299,9 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     kind = _chat_kind(context, update.effective_chat)
     if kind != "other" and update.effective_user is not None:
-        if kind == "private":  # the link buttons are for the private reply only
+        text = message.text
+        is_command = isinstance(text, str) and text.startswith("/")  # plain text also lands here
+        if kind == "private" and is_command:  # link buttons: private /start only
             bot_data = context.application.bot_data
             markup = start_keyboard(
                 bot_data.get("profile_lookup_url", ""), bot_data.get("walking_steps_url", "")

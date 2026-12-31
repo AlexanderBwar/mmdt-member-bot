@@ -46,6 +46,21 @@ jobs:
             exit 1
           fi
 
+      - name: Check the optional link variables
+        # The deploy uses @ as the separator, so an @ in a value would start a new environment
+        # variable on the service instead of failing. Names only in the log, never the values.
+        run: |
+          for name in PROFILE_LOOKUP_URL WALKING_STEPS_URL; do
+            value="${!name}"
+            if [ -z "${value// }" ]; then
+              continue
+            fi
+            if [[ "$value" != https://* || "$value" == *@* || "$value" =~ [[:space:]] ]]; then
+              echo "::error::GitHub Actions variable ${name} must be an https:// link with no @ and no spaces (or be left unset). Fix or delete it, then re-run."
+              exit 1
+            fi
+          done
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
